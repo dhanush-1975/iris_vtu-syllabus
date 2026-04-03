@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>IRIS — VTU Syllabus Chatbot (Smart, Frontend-only)</title>
+  <style>
+    /* Minimal, modern chat UI — single textbox flow */
+    :root{
+      --bg:#0b1220; --panel:#0f1724; --accent:#6d28d9; --muted:#9aa4bd; --glass: rgba(255,255,255,0.03);
+    }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:Inter,ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial; background:linear-gradient(180deg,#071023,#081430); color:#e6eef8; -webkit-font-smoothing:antialiased}
+    .wrap{max-width:720px;margin:36px auto;padding:18px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border-radius:14px; padding:16px; box-shadow:0 10px 40px rgba(2,6,23,0.7); border:1px solid rgba(255,255,255,0.03)}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px}
+    .brand{display:flex;gap:12px;align-items:center}
+    .logo{width:48px;height:48px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#06b6d4);display:flex;align-items:center;justify-content:center;font-weight:700;color:white;box-shadow:0 8px 30px rgba(99,102,241,0.18)}
+    h1{font-size:18px;margin:0}
+    p.sub{margin:0;color:var(--muted);font-size:13px}
+
+    /* chat area */
+    .chatWrap{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+    #chat{height:480px;overflow:auto;padding:12px;border-radius:12px;background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.007)); border:1px solid rgba(255,255,255,0.02)}
+    .bubble{display:inline-block;padding:10px 14px;border-radius:14px;margin:8px 0;max-width:78%;white-space:pre-wrap;line-height:1.4;animation:pop .18s ease}
+    .bubble.bot{background:rgba(255,255,255,0.03);color:#dbeeff;border:1px solid rgba(255,255,255,0.02)}
+    .bubble.user{background:linear-gradient(90deg,var(--accent),#06b6d4);color:white;margin-left:auto;box-shadow:0 10px 28px rgba(99,102,241,0.12)}
+    @keyframes pop{from{transform:translateY(8px);opacity:0}to{transform:translateY(0);opacity:1}}
+
+    .typing{display:inline-flex;align-items:center;gap:6px}
+    .dot{width:8px;height:8px;border-radius:50%;background:#9fb7ff;opacity:0.6;animation:blink 1s infinite}
+    .dot:nth-child(2){animation-delay:.14s}.dot:nth-child(3){animation-delay:.28s}
+    @keyframes blink{0%{transform:translateY(0);opacity:.25}50%{transform:translateY(-6px);opacity:1}100%{transform:translateY(0);opacity:.25}}
+
+    /* input */
+    .inputRow{display:flex;gap:8px;margin-top:12px}
+    input#msg{flex:1;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit;font-size:15px}
+    button#send{padding:12px 16px;border-radius:12px;border:none;background:var(--accent);color:white;cursor:pointer;font-weight:600}
+    .small{font-size:13px;color:var(--muted);margin-top:6px}
+
+    /* responsive */
+    @media (max-width:640px){ .wrap{margin:16px 12px} #chat{height:60vh} }
+
+    /* subject hint box */
+    .hint{margin-top:12px;padding:10px;border-radius:10px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.02);color:var(--muted);font-size:13px}
+    .chip{display:inline-block;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.03);margin:4px 6px 4px 0;cursor:pointer}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" role="application" aria-label="Iris VTU Syllabus Bot">
+      <header>
+        <div class="brand">
+          <div class="logo">Iris</div>
+          <div>
+            <h1>IRIS — VTU Syllabus Chatbot</h1>
+            <p class="sub">Smart detection (2021/2022) — Default branch: <strong>CSE</strong>. Try: "dbms 2021" or "2022 sem5 thermodynamics".</p>
+          </div>
+        </div>
+        <div class="small">Frontend only — open in any browser</div>
+      </header>
+
+      <div class="chatWrap">
+        <div id="chat" aria-live="polite"></div>
+
+        <div class="inputRow" role="search">
+          <input id="msg" placeholder="Type your message here (e.g. 'dbms 2021', '2022 sem 3 data structures')" aria-label="Message input" />
+          <button id="send">Send</button>
+        </div>
+
+        <div class="hint">
+          Quick examples:
+          <span class="chip">hi</span>
+          <span class="chip">2021 dbms</span>
+          <span class="chip">data structures</span>
+          <span class="chip">2022 sem 5 thermodynamics</span>
+          <span class="chip">restart</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* =========================
+   IRIS — Smart VF Chatbot
+   - Smart parsing for: scheme, sem, branch, subject
+   - Default branch: CSE
+   - Syllabus stored here in short form for 2021 & 2022
+   ========================= */
+
+/* ---------- DATA: short syllabi (2021 + 2022) ----------
+   NOTE: This is short-form only (module one-line summaries).
+   You can expand any subject by editing this object.
+--------------------------------------------------------- */
+
+const KB = {
+  "2021": {
+    "CSE": {
+      "3": {
+        "data structures": [
+          "Module 1: ADTs, arrays, complexity and recursion.",
+          "Module 2: Stacks & queues, applications.",
+          "Module 3: Linked lists, implementation and problems.",
+          "Module 4: Trees — binary trees, traversals, BSTs.",
+          "Module 5: Graphs — representations, BFS/DFS, shortest path ideas."
+        ],
+        "oop": [
+          "Module 1: Classes & objects, encapsulation.",
+          "Module 2: Inheritance and polymorphism.",
+          "Module 3: Exception handling and file I/O.",
+          "Module 4: Collections and generics.",
+          "Module 5: Design principles and small projects."
+        ],
+        "computer organization": [
+          "Module 1: Number systems, logic gates, Boolean algebra.",
+          "Module 2: CPU architecture, registers and ALU.",
+          "Module 3: Memory hierarchy & cache basics.",
+          "Module 4: Instruction set, addressing modes.",
+          "Module 5: I/O and basic assembly concepts."
+        ]
+      },
+      "4": {
+        "design and analysis of algorithms": [
+          "Module 1: Algorithm analysis, asymptotics, divide & conquer.",
+          "Module 2: Sorting & searching algorithms.",
+          "Module 3: Dynamic programming & greedy methods.",
+          "Module 4: Graph algorithms (MST, shortest paths).",
+          "Module 5: NP, approximation basics and problem solving."
+        ],
+        "operating systems": [
+          "Module 1: Processes, scheduling, CPU utilization.",
+          "Module 2: Threads, synchronization, deadlocks.",
+          "Module 3: Memory management, paging, segmentation.",
+          "Module 4: File systems, I/O and security basics.",
+          "Module 5: Case studies on modern OS features."
+        ]
+      },
+      "5": {
+        "database management systems": [
+          "Module 1: ER model, relational model, keys.",
+          "Module 2: SQL queries, joins, views and indexes.",
+          "Module 3: Normalization (1NF–3NF, BCNF) and schema design.",
+          "Module 4: Transactions, ACID properties and concurrency control.",
+          "Module 5: Recovery, indexing and brief NoSQL intro."
+        ],
+        "computer networks": [
+          "Module 1: Layered architecture, physical & data link basics.",
+          "Module 2: Network layer, routing, addressing and IP.",
+          "Module 3: Transport layer — TCP/UDP, flow & congestion control.",
+          "Module 4: Application protocols (HTTP, DNS, SMTP).",
+          "Module 5: Network security basics and wireless concepts."
+        ]
+      },
+      "6": {
+        "software engineering": [
+          "Module 1: Software process models and requirement analysis.",
+          "Module 2: Software design, UML and architectural patterns.",
+          "Module 3: Testing strategies, unit/integration testing.",
+          "Module 4: Project management and configuration control.",
+          "Module 5: Maintenance, metrics and quality assurance."
+        ],
+        "artificial intelligence": [
+          "Module 1: Search techniques and problem solving.",
+          "Module 2: Knowledge representation and reasoning.",
+          "Module 3: Machine learning basics — supervised learning.",
+          "Module 4: Basic neural networks and evaluation.",
+          "Module 5: Applications and ethical considerations."
+        ]
+      }
+    },
+
+    "ECE": {
+      "3": {
+        "digital electronics": [
+          "Module 1: Number systems, Boolean algebra and simplification.",
+          "Module 2: Combinational circuits & logic families.",
+          "Module 3: Sequential circuits, flip-flops and registers.",
+          "Module 4: Counters, state machines and timing analysis.",
+          "Module 5: Basics of VHDL/Verilog and implementation."
+        ],
+        "analog circuits": [
+          "Module 1: Diodes, transistor basics and models.",
+          "Module 2: Amplifier configurations and small-signal analysis.",
+          "Module 3: Frequency response and filters.",
+          "Module 4: Operational amplifiers and applications.",
+          "Module 5: Oscillators and power considerations."
+        ]
+      },
+      "4": {
+        "signals and systems": [
+          "Module 1: Continuous and discrete-time signals overview.",
+          "Module 2: LTI systems, convolution and properties.",
+          "Module 3: Fourier series and transforms basics.",
+          "Module 4: Sampling theorem and Z-transform.",
+          "Module 5: Basic filter design concepts."
+        ],
+        "communication systems": [
+          "Module 1: Modulation fundamentals — AM/FM/PM.",
+          "Module 2: Digital modulation — PSK, QAM basics.",
+          "Module 3: Noise analysis and link budget.",
+          "Module 4: Multiplexing and basic protocols.",
+          "Module 5: Introduction to modern communication systems."
+        ]
+      }
+    },
+
+    "ME": {
+      "3": {
+        "thermodynamics": [
+          "Module 1: Basic concepts of system, properties, processes.",
+          "Module 2: Work, heat, first law applications.",
+          "Module 3: Second law & entropy basics.",
+          "Module 4: Properties of pure substances and cycles.",
+          "Module 5: Power cycles and refrigeration basics."
+        ],
+        "engineering mechanics": [
+          "Module 1: Statics of particles and rigid bodies.",
+          "Module 2: Equilibrium, free body diagrams.",
+          "Module 3: Structures, trusses and frames.",
+          "Module 4: Kinematics and dynamics basics.",
+          "Module 5: Friction, virtual work and applications."
+        ]
+      },
+      "5": {
+        "fluid mechanics": [
+          "Module 1: Fluid properties and hydrostatics.",
+          "Module 2: Fluid kinematics and dynamics equations.",
+          "Module 3: Flow in pipes, laminar & turbulent flows.",
+          "Module 4: Boundary layer concepts and pumps.",
+          "Module 5: Dimensional analysis and modeling."
+        ]
+      }
+    },
+
+    "CE": {
+      "3": {
+        "strength of materials": [
+          "Module 1: Stress-strain relationships and elastic behavior.",
+          "Module 2: Shear and bending moment diagrams.",
+          "Module 3: Torsion of shafts and combined stresses.",
+          "Module 4: Columns and buckling theory.",
+          "Module 5: Material properties and failure criteria."
+        ]
+      },
+      "5": {
+        "structural analysis": [
+          "Module 1: Determinate structures and support reactions.",
+          "Module 2: Influence lines and moving loads.",
+          "Module 3: Bending, shear and slopes/deflections.",
+          "Module 4: Matrix methods and introduction to FEM.",
+          "Module 5: Design principles for beams and columns."
+        ]
+      }
+    },
+
+    "EEE": {
+      "3": {
+        "circuit theory": [
+          "Module 1: Circuit elements and laws (KCL/KVL).",
+          "Module 2: Network theorems and transient analysis.",
+          "Module 3: AC steady-state analysis and phasors.",
+          "Module 4: Resonance and filters basics.",
+          "Module 5: Basic two-port networks and lab practices."
+        ]
+      },
+      "4": {
+        "electrical machines": [
+          "Module 1: DC machines — construction and characteristics.",
+          "Module 2: Transformers — theory and equivalent circuits.",
+          "Module 3: Induction motors — operation and performance.",
+          "Module 4: Synchronous machines basics.",
+          "Module 5: Starting methods and applications."
+        ]
+      }
+    },
+
+    "BASIC": {
+      "1": {
+        "engineering mathematics": [
+          "Module 1: Differential calculus and applications.",
+          "Module 2: Linear algebra and matrices.",
+          "Module 3: Differential equations basics.",
+          "Module 4: Laplace transforms and series.",
+          "Module 5: Numerical methods overview."
+        ],
+        "physics": [
+          "Module 1: Mechanics and waves basics.",
+          "Module 2: Optics and modern physics intro.",
+          "Module 3: Electricity & magnetism fundamentals.",
+          "Module 4: Materials and properties for engineers.",
+          "Module 5: Lab experiments and measurements."
+        ]
+      }
+    }
+  },
+
+  /* ---------------- 2022 (short) ---------------- */
+  "2022": {
+    "CSE": {
+      "3": {
+        "data structures": [
+          "M1: ADTs, arrays, complexity and recursion.",
+          "M2: Stacks & queues and applications.",
+          "M3: Linked lists and problems.",
+          "M4: Trees, BST, traversal methods.",
+          "M5: Graphs and basic path algorithms."
+        ],
+        "object oriented programming": [
+          "M1: OOP principles, classes and objects.",
+          "M2: Inheritance, polymorphism and interfaces.",
+          "M3: Exception handling and file operations.",
+          "M4: Collections and data structures in Java/C++.",
+          "M5: Small projects and UML basics."
+        ]
+      },
+      "4": {
+        "operating systems": [
+          "M1: Process model, CPU scheduling basics.",
+          "M2: Threads, concurrency and synchronization.",
+          "M3: Memory management, paging and fragmentation.",
+          "M4: File systems and I/O management.",
+          "M5: Security and case studies."
+        ]
+      },
+      "5": {
+        "database systems": [
+          "M1: Data models and ER-to-relational mapping.",
+          "M2: Advanced SQL queries and optimization.",
+          "M3: Normalization and schema refinement.",
+          "M4: Transaction management and concurrency.",
+          "M5: Indexing, query processing and NoSQL intro."
+        ],
+        "computer networks": [
+          "M1: Network models and physical layer basics.",
+          "M2: Switching, routing and network layer functions.",
+          "M3: Transport layer — TCP/UDP concepts.",
+          "M4: Application layer protocols and sockets.",
+          "M5: Wireless and security fundamentals."
+        ]
+      }
+    },
+
+    "ECE": {
+      "3": {
+        "digital electronics": [
+          "M1: Logic basics and simplification.",
+          "M2: Combinational circuits and design.",
+          "M3: Sequential circuits and timing.",
+          "M4: State machines and counters.",
+          "M5: HDL intro and small implementations."
+        ]
+      },
+      "4": {
+        "signals and systems": [
+          "M1: Representation of signals & systems.",
+          "M2: Fourier analysis and transforms.",
+          "M3: Sampling & Z-transform basics.",
+          "M4: Filter fundamentals and design.",
+          "M5: Applications in communications."
+        ]
+      }
+    },
+
+    "ME": {
+      "3": {
+        "thermodynamics": [
+          "M1: System concepts and first law basics.",
+          "M2: Properties of ideal gases and work transfer.",
+          "M3: Second law and entropy.",
+          "M4: Power cycles and analysis.",
+          "M5: Refrigeration cycles and applications."
+        ]
+      },
+      "5": {
+        "manufacturing processes": [
+          "M1: Casting, forming and machining basics.",
+          "M2: Welding and joining techniques.",
+          "M3: Surface finishing and heat treatment.",
+          "M4: CNC basics and tooling.",
+          "M5: Process selection and economics."
+        ]
+      }
+    },
+
+    "CE": {
+      "3": {
+        "engineering mechanics": [
+          "M1: Statics of particles and rigid bodies.",
+          "M2: Equilibrium and structural analysis basics.",
+          "M3: Kinematics and dynamics intro.",
+          "M4: Friction and virtual work.",
+          "M5: Simple structural problems and practice."
+        ]
+      },
+      "5": {
+        "water resources engineering": [
+          "M1: Hydrology basics and water cycle.",
+          "M2: Flow in open channels and pipe networks.",
+          "M3: Water resource planning and models.",
+          "M4: Design basics for dams and canals.",
+          "M5: Environmental considerations and management."
+        ]
+      }
+    },
+
+    "EEE": {
+      "3": {
+        "circuit theory": [
+          "M1: Circuit laws and basic elements.",
+          "M2: Transient analysis of first/second order circuits.",
+          "M3: AC steady state and phasors.",
+          "M4: Resonance and filters.",
+          "M5: Introduction to network theorems."
+        ]
+      },
+      "4": {
+        "power systems": [
+          "M1: Power generation, transmission basics.",
+          "M2: Per-unit system and models.",
+          "M3: Power flow concepts and fault analysis.",
+          "M4: Protection systems and relays basics.",
+          "M5: Renewable integration overview."
+        ]
+      }
+    },
+
+    "BASIC": {
+      "1": {
+        "engineering mathematics": [
+          "M1: Calculus and differential equations basics.",
+          "M2: Matrix theory and linear systems.",
+          "M3: Laplace transforms and series.",
+          "M4: Numerical methods fundamentals.",
+          "M5: Applications to engineering problems."
+        ]
+      }
+    }
+  }
+};
+
+/* ---------------------------
+   Helper structures for parsing
+   - synonyms: map many possible user words to canonical names
+----------------------------------------------------------- */
+
+const BRANCH_SYNS = {
+  'cse':['cse','computer science','computer','cs','cseng'],
+  'ece':['ece','electronics','electrical and electronics','electronics and communication','ec'],
+  'me':['me','mechanical','mechanical eng','mech'],
+  'ce':['ce','civil','civil eng','civil engineering'],
+  'eee':['eee','electrical','electrical eng','electrical and electronics','ee']
+};
+
+const SUBJECT_SYNS = {
+  // common short synonyms mapped to keywords used in KB
+  'data structures': ['data structures','ds','dsa','data structure'],
+  'database management systems': ['dbms','database management systems','database systems','database'],
+  'database systems': ['database systems','database'],
+  'operating systems': ['operating systems','os','o.s.','operating system'],
+  'computer networks': ['computer networks','cn','networks','network'],
+  'design and analysis of algorithms': ['algorithms','design and analysis of algorithms','daa','design & analysis of algorithms'],
+  'object oriented programming': ['oop','object oriented programming','object oriented'],
+  'software engineering': ['software engineering','se'],
+  'digital electronics': ['digital electronics','de','digital'],
+  'signals and systems': ['signals and systems','s&s','signals'],
+  'thermodynamics': ['thermodynamics','thermo'],
+  'circuit theory': ['circuit theory','circuits','circuit'],
+  'power systems': ['power systems','power'],
+  'mechanics':'engineering mechanics',
+  'strength of materials':['strength of materials','soms','strength'],
+  'computer organization':['computer organization','co']
+};
+
+// flatten KB lookup names — lowercased canonical subject keys per branch/sem
+function getAvailableSubjects(){
+  const out = [];
+  for(const scheme in KB){
+    for(const branch in KB[scheme]){
+      for(const sem in KB[scheme][branch]){
+        for(const subj in KB[scheme][branch][sem]){
+          out.push({scheme, branch, sem, subj: subj.toLowerCase()});
+        }
+      }
+    }
+  }
+  return out;
+}
+const AVAILABLE = getAvailableSubjects();
+
+/* ---------- Chat UI helpers ---------- */
+const chat = document.getElementById('chat');
+const msgInput = document.getElementById('msg');
+const sendBtn = document.getElementById('send');
+
+function appendBubble(text, who='bot'){
+  const d = document.createElement('div');
+  d.className = 'bubble ' + (who==='user' ? 'user' : 'bot');
+  d.textContent = text;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+}
+function showTypingThen(cb){
+  const t = document.createElement('div');
+  t.className = 'bubble bot';
+  const typing = document.createElement('div');
+  typing.className = 'typing';
+  typing.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+  t.appendChild(typing);
+  chat.appendChild(t);
+  chat.scrollTop = chat.scrollHeight;
+  setTimeout(()=>{ t.remove(); cb(); }, 600 + Math.random()*700);
+}
+
+/* ---------- Simple natural language parsing ---------- */
+
+function normalizeText(s){ return (s||'').toString().trim().toLowerCase(); }
+
+// find year/scheme
+function detectScheme(text){
+  if(/2021/.test(text)) return '2021';
+  if(/2022/.test(text)) return '2022';
+  return null;
+}
+
+// find semester number in text
+function detectSem(text){
+  const m = text.match(/\bsem(?:ester)?\s*[:\-]?\s*([1-8])\b/);
+  if(m) return m[1];
+  const m2 = text.match(/\b([1-8])(?:st|nd|rd|th)?\s*sem\b/);
+  if(m2) return m2[1];
+  const single = text.match(/\bsem\s*([1-8])\b/);
+  if(single) return single[1];
+  // also check isolated single-digit if context suggests "sem" not necessary; do later
+  return null;
+}
+
+// detect branch by checking synonyms
+function detectBranch(text){
+  for(const key in BRANCH_SYNS){
+    for(const variant of BRANCH_SYNS[key]){
+      if(text.includes(variant)) return key.toUpperCase();
+    }
+  }
+  return null;
+}
+
+// detect subject via synonyms + direct matches in KB
+function detectSubject(text, scheme=null, branch=null, sem=null){
+  const t = text;
+  // 1. check subject synonyms table
+  for(const canon in SUBJECT_SYNS){
+    const arr = Array.isArray(SUBJECT_SYNS[canon])?SUBJECT_SYNS[canon]:[SUBJECT_SYNS[canon]];
+    for(const token of arr){
+      if(t.includes(token)) return canon.toLowerCase();
+    }
+  }
+  // 2. direct match against KB subject names (case-insensitive)
+  for(const item of AVAILABLE){
+    const subj = item.subj; // already lowercased
+    // Narrow search if scheme/branch/sem provided
+    if(scheme && branch && sem){
+      if(item.scheme===scheme && item.branch.toUpperCase()===branch.toUpperCase() && item.sem===sem && t.includes(subj.split(' ')[0])) return subj;
+    }
+    // direct inclusion
+    if(t.includes(subj)) return subj;
+    // partial words: check tokens
+    const tokens = subj.split(/\s+/);
+    for(const tk of tokens){
+      if(t.includes(tk) && tk.length>2) return subj;
+    }
+  }
+  return null;
+}
+
+// try to find best match across KB if sem not provided
+function resolveSubjectFallback(subjText, scheme=null, branch=null){
+  const sText = subjText.toLowerCase();
+  // search AVAILABLE for best match (contains)
+  for(const item of AVAILABLE){
+    if(branch && item.branch.toUpperCase()!==branch.toUpperCase()) continue;
+    if(scheme && item.scheme!==scheme) continue;
+    if(item.subj.includes(sText) || item.subj.split(' ').some(w=>w===sText)) return item;
+  }
+  // try tokens
+  for(const item of AVAILABLE){
+    if(item.subj.includes(sText)) return item;
+  }
+  return null;
+}
+
+/* ---------- Main handler ---------- */
+
+function handleUserInput(raw){
+  const text = normalizeText(raw);
+  if(!text) return;
+  appendBubble(raw, 'user');
+
+  // basic intents
+  if(/^(hi|hello|hey)\b/.test(text)){
+    showTypingThen(()=> appendBubble("Hello! I'm Iris — your VTU syllabus assistant. You can ask for syllabus like 'dbms 2021', '2022 sem 3 data structures' or 'thermodynamics sem5 mechanical'. Default branch is CSE if you don't mention one."));
+    return;
+  }
+  if(/^(intro|help)\b/.test(text) || text.includes('how to')){
+    showTypingThen(()=> appendBubble("IRIS understands scheme (2021/2022), semester (1-8), branch (CSE/ECE/ME/CE/EEE) and subject names. Example queries: '2021 dbms', 'data structures', '2022 sem5 networks', 'mechanical thermodynamics sem5'."));
+    return;
+  }
+  if(text.includes('restart') || text.includes('reset')){
+    showTypingThen(()=> appendBubble("Restarted. Ask anything — e.g., 'dbms 2021' or '2022 data structures'"));
+    return;
+  }
+
+  // parse scheme/sem/branch/subject from text
+  const scheme = detectScheme(text);          // '2021' or '2022' or null
+  const sem = detectSem(text);               // '3' etc or null
+  const branchDetected = detectBranch(text); // 'CSE' or null
+  let subj = detectSubject(text, scheme, branchDetected, sem); // e.g. 'data structures' or null
+
+  // If subject not detected, attempt fallback using tokens after known words
+  if(!subj){
+    // try to capture patterns like "dbms", "data structures", or last word(s)
+    const cleaned = text.replace(/\b(2021|2022|sem|semester|scheme|syllabus|syllabi|syllabus for|for|give|show|modules|modules of|please|the)\b/g,'').trim();
+    // try detectSubject on cleaned
+    subj = detectSubject(cleaned, scheme, branchDetected, sem);
+  }
+
+  // If still no subj but sem & branch & scheme present, list subjects for that selection
+  if(!subj && scheme && sem && branchDetected){
+    showTypingThen(()=> {
+      const list = KB[scheme] && KB[scheme][branchDetected] && KB[scheme][branchDetected][sem];
+      if(!list){ appendBubble(`No subjects found for ${branchDetected} ${scheme} sem ${sem}.`); return; }
+      const names = Object.keys(list).map(s=>capitalizeWords(s)).join(', ');
+      appendBubble(`Subjects for ${branchDetected} ${scheme} Sem ${sem}: ${names}\nType any subject name to see modules.`);
+    });
+    return;
+  }
+
+  // If subject recognized, we may need to find which branch/sem/scheme it belongs to.
+  if(subj){
+    // subj may be a canonical or a string from KB keys
+    // Preferingscheme/branch/sem: if scheme & branch & sem provided, use them; else search KB for best match
+    let target = null;
+
+    if(scheme && branchDetected && sem){
+      // direct lookup attempt
+      const branchKey = branchDetected;
+      const bdata = KB[scheme] && KB[scheme][branchKey];
+      if(bdata && bdata[sem] && bdata[sem][subj]) {
+        target = {scheme, branch:branchKey, sem, subj};
+      }
+    }
+
+    // if not found, search globally (prefer scheme->branch->sem where subject exists)
+    if(!target){
+      // if user provided scheme use that, otherwise try both
+      const schemesToTry = scheme ? [scheme] : Object.keys(KB);
+      let found = null;
+      for(const sc of schemesToTry){
+        const branches = Object.keys(KB[sc] || {});
+        for(const br of branches){
+          const sems = Object.keys(KB[sc][br] || {});
+          for(const sm of sems){
+            const subs = KB[sc][br][sm];
+            // check exact subj key
+            if(subs && subs[subj]) { found = {scheme: sc, branch: br, sem: sm, subj}; break; }
+            // else try if subj appears inside any subject name tokens
+            for(const sKey of Object.keys(subs || {})){
+              if(sKey.includes(subj) || subj.includes(sKey)) { found = {scheme: sc, branch: br, sem: sm, subj: sKey}; break; }
+            }
+            if(found) break;
+          }
+          if(found) break;
+        }
+        if(found) break;
+      }
+      if(found) target = found;
+    }
+
+    // If still not found, try fuzzy fallback resolving cleaned subject token
+    if(!target){
+      const fallback = resolveSubjectFallback(subj, scheme, branchDetected);
+      if(fallback) target = fallback;
+    }
+
+    // If we have a target, display modules
+    if(target){
+      const modules = KB[target.scheme][target.branch][target.sem][target.subj];
+      if(!modules) { showTypingThen(()=> appendBubble(`Sorry — found subject but details missing for ${target.subj} (${target.branch} ${target.scheme} sem ${target.sem}).`)); return; }
+      // show typing then modules
+      showTypingThen(()=> {
+        appendBubble(`Syllabus — ${capitalizeWords(target.subj)} (${target.branch} • ${target.scheme} • Sem ${target.sem})`);
+        // modules may be array of strings
+        modules.forEach((m, i) => appendBubble(`${i+1}. ${m}`));
+        appendBubble("Type another subject, or ask like '2022 sem 3 data structures'.");
+      });
+      return;
+    }
+  }
+
+  // If we reached here, we could not parse subject — offer suggestions
+  showTypingThen(()=> {
+    // Try to find likely matches by tokenizing input words and searching KB
+    const tokens = text.split(/\W+/).filter(Boolean).slice(0,6);
+    const matches = new Set();
+    for(const tk of tokens){
+      for(const item of AVAILABLE){
+        if(item.subj.includes(tk) || item.subj.split(' ').some(w=>w===tk)){
+          matches.add(capitalizeWords(item.subj) + ` (${item.branch} ${item.scheme} Sem ${item.sem})`);
+        }
+      }
+    }
+    const list = Array.from(matches).slice(0,8);
+    if(list.length>0){
+      appendBubble("I couldn't exactly map your request. Did you mean one of these? \n" + list.join('\n'));
+    } else {
+      appendBubble("I couldn't find a matching subject. Try: 'dbms 2021', '2022 sem 3 data structures' or mention branch e.g. 'mechanical thermodynamics'.");
+    }
+  });
+}
+
+/* ---------- Utility helpers ---------- */
+function capitalizeWords(s){ return s.split(' ').map(w=> w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
+
+/* ---------- events ---------- */
+sendBtn.addEventListener('click', ()=> {
+  const v = msgInput.value.trim();
+  if(!v) return;
+  handleUserInput(v);
+  msgInput.value = '';
+  msgInput.focus();
+});
+msgInput.addEventListener('keydown', (e)=> { if(e.key === 'Enter'){ sendBtn.click(); } });
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', (e)=> { msgInput.value = e.target.textContent; msgInput.focus(); }));
+
+/* ---------- initial greeting ---------- */
+appendBubble("Hello — I'm Iris. Ask for a syllabus by typing natural text, e.g. 'dbms 2021' or '2022 sem 3 data structures'. Default branch is CSE when not specified. Type 'help' for more tips.");
+
+/* ---------- Expose KB in window for debugging ---------- */
+window.IRIS_KB = KB;
+
+</script>
+</body>
+</html>
+
